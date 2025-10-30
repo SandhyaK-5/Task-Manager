@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Task Manager</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 2rem;
+      background-color: #f4f4f4;
+    }
+    h1 {
+      color: #333;
+    }
+    form {
+      margin-bottom: 1rem;
+    }
+    input[type="text"] {
+      padding: 0.5rem;
+      width: 250px;
+    }
+    button {
+      padding: 0.5rem 1rem;
+      margin-left: 0.5rem;
+      background-color: #007bff;
+      color: white;
+      border: none;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+    button:hover {
+      background-color: #0056b3;
+    }
+    ul {
+      list-style: none;
+      padding: 0;
+    }
+    li {
+      background: white;
+      margin: 0.5rem 0;
+      padding: 0.5rem;
+      border-radius: 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .completed {
+      text-decoration: line-through;
+      color: gray;
+    }
+  </style>
+</head>
+<body>
+  <h1>Task Manager</h1>
+
+  <form id="taskForm">
+    <input type="text" id="title" placeholder="Enter task name" required />
+    <button type="submit">Add Task</button>
+  </form>
+
+  <ul id="taskList"></ul>
+
+  <script>
+  const apiUrl = "http://localhost:8080/tasks";
+  const form = document.getElementById("taskForm");
+  const taskList = document.getElementById("taskList");
+
+  // 🧠 Load tasks from localStorage
+  function loadLocalTasks() {
+    const stored = localStorage.getItem("tasks");
+    return stored ? JSON.parse(stored) : [];
+  }
+
+  // 💾 Save tasks to localStorage
+  function saveLocalTasks(tasks) {
+    localStorage.setItem("tasks", JSON.stringify(tasks));
+  }
+
+  // 🧩 Render tasks (from both backend + local)
+  async function fetchTasks() {
+    try {
+      const res = await fetch(apiUrl);
+      const tasks = await res.json();
+      saveLocalTasks(tasks); // sync backend → localStorage
+      renderTasks(tasks);
+    } catch (err) {
+      console.warn("⚠️ Backend not available, showing local data");
+      const local = loadLocalTasks();
+      renderTasks(local);
+    }
+  }
+
+  // 🎨 Render the task list
+  function renderTasks(tasks) {
+    taskList.innerHTML = "";
+    tasks.forEach(task => {
+      const li = document.createElement("li");
+      li.innerHTML = `
+        <span class="${task.completed ? 'completed' : ''}">
+          ${task.title}
+        </span>
+        <div>
+          <button onclick="toggleTask(${task.id}, ${!task.completed})">
+            ${task.completed ? 'Undo' : 'Done'}
+          </button>
+          <button onclick="deleteTask(${task.id})">Delete</button>
+        </div>
+      `;
+      taskList.appendChild(li);
+    });
+  }
+
+  // ➕ Add new task
+  async function addTask(title) {
+    const newTask = { title, completed: false };
+    try {
+      const res = await fetch(apiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newTask)
+      });
+      const task = await res.json();
+      const tasks = loadLocalTasks();
+      tasks.push(task);
+      saveLocalTasks(tasks);
+      fetchTasks();
+    } catch (err) {
+      // If backend is off, save locally
+      const tasks = loadLocalTasks();
+      newTask.id = Date.now(); // generate fake ID
+      tasks.push(newTask);
+      saveLocalTasks(tasks);
+      renderTasks(tasks);
+    }
+  }
+
+  // ✅ Toggle completion
+  async function toggleTask(id, completed) {
+    const tasks = loadLocalTasks().map(t =>
+      t.id === id ? { ...t, completed } : t
+    );
+    saveLocalTasks(tasks);
+    renderTasks(tasks);
+    try {
+      await fetch(`${apiUrl}/${id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ completed })
+      });
+    } catch (err) {
+      console.warn("Offline mode: updated local only");
+    }
+  }
+
+  // ❌ Delete task
+  async function deleteTask(id) {
+    const tasks = loadLocalTasks().filter(t => t.id !== id);
+    saveLocalTasks(tasks);
+    renderTasks(tasks);
+    try {
+      await fetch(`${apiUrl}/${id}`, { method: "DELETE" });
+    } catch (err) {
+      console.warn("Offline mode: deleted local only");
+    }
+  }
+
+  // 🧾 Handle form submit
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    const title = document.getElementById("title").value;
+    addTask(title);
+    form.reset();
+  });
+
+  // 🚀 Initial load
+  fetchTasks();
+</script>
+</body>
+</html>
